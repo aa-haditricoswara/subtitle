@@ -3,11 +3,10 @@
 <head>
 <meta charset="utf-8">
 <title>Overlay Subtitle</title>
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Bebas+Neue&family=Black+Ops+One&family=Fredoka:wght@700&family=Lobster&family=Luckiest+Guy&family=Montserrat:wght@800&family=Oswald:wght@700&family=Orbitron:wght@800&family=Pacifico&family=Permanent+Marker&family=Poppins:wght@800&family=Press+Start+2P&family=Righteous&family=Russo+One&family=Creepster&display=swap" rel="stylesheet">
 <style>
 html,body{margin:0;height:100%;background:transparent!important;overflow:hidden}
 #stage{position:fixed;inset:0;display:flex;padding:3vh 4vw}
-#sub{width:100%;overflow:hidden;word-break:break-word}
+#sub{width:100%;overflow:hidden;word-break:break-word;box-sizing:border-box}
 .w{position:absolute;left:0;right:0;top:0;white-space:nowrap}
 </style>
 </head>
@@ -20,8 +19,32 @@ const q=new URLSearchParams(location.search).get("server");
 const local=/^(localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)$/.test(location.hostname)&&location.protocol.startsWith("http");
 const BASE=(q||(local?"":"http://localhost:3000")).replace(/\/$/,"");
 
-const FONTS={"Poppins":"Poppins","Montserrat":"Montserrat","Oswald":"Oswald","Bebas Neue":"'Bebas Neue'","Anton":"Anton","Fredoka":"Fredoka","Righteous":"Righteous","Russo One":"'Russo One'","Orbitron":"Orbitron","Bangers":"Bangers","Luckiest Guy":"'Luckiest Guy'","Permanent Marker":"'Permanent Marker'","Lobster":"Lobster","Pacifico":"Pacifico","Black Ops One":"'Black Ops One'","Press Start 2P":"'Press Start 2P'","Creepster":"Creepster","Arial Black":"'Arial Black'"};
+/* Font: font sistem dipakai langsung, selain itu dimuat otomatis dari Google Fonts (nama apa pun) */
+const SYS=["Arial Black","Arial","Impact","Georgia","Verdana","Tahoma","Times New Roman","Courier New","Comic Sans MS","Segoe UI"];
+const SINGLE=["Bebas Neue","Anton","Bangers","Luckiest Guy","Permanent Marker","Lobster","Pacifico","Black Ops One","Press Start 2P","Creepster","Righteous","Russo One","Arial Black","Impact"];
+const loaded={};
+function loadFont(name){
+  if(!name||SYS.includes(name)||loaded[name])return;
+  loaded[name]=1;
+  const fam=encodeURIComponent(name).replace(/%20/g,"+");
+  const tries=[":wght@100..900",":wght@400;500;600;700;800;900",":wght@400;700",""];
+  let i=0;
+  const go=()=>{
+    if(i>=tries.length)return;
+    const l=document.createElement("link");
+    l.rel="stylesheet";
+    l.href="https://fonts.googleapis.com/css2?family="+fam+tries[i++]+"&display=swap";
+    l.onerror=()=>{l.remove();go()};
+    document.head.appendChild(l);
+  };
+  go();
+}
+
+const DEFS={weight:800,ls:1,lh:125,caps:"none",ital:0,anim:"fade",adur:200,bg:"#000000",bgOp:0};
 const sub=document.getElementById("sub"),stage=document.getElementById("stage");
+const num=(v,d)=>(v===undefined||v===null||v===""||isNaN(+v))?d:+v;
+const rgba=(h,a)=>{const n=parseInt(String(h||"#000000").slice(1),16)||0;return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`};
+
 function shadowFor(S){
   const d=+S.depth,c=S.cDepth,o=S.cOut;
   const ext=(n,col)=>Array.from({length:n},(_,i)=>`${i+1}px ${i+1}px 0 ${col}`).join(",");
@@ -38,36 +61,76 @@ function shadowFor(S){
   }
   return"none";
 }
-let CFG={};
-function apply(S){
-  if(!S||!S.font)return;
+
+let CFG={},seen=false;
+function apply(raw){
+  if(!raw||!raw.font)return;
+  const S={...DEFS,...raw};
   const prevKata=CFG.mode!=="kalimat";
   CFG=S;
   const kata=S.mode!=="kalimat";
-  if(kata!==prevKata){clearWords();sub.textContent=""}
-  const lh=1.25;
-  sub.style.fontFamily=(FONTS[S.font]||S.font)+",sans-serif";
-  sub.style.fontSize=S.size+"px";
+  if(seen&&kata!==prevKata){clearWords();sub.textContent=""}
+  seen=true;
+  loadFont(S.font);
+  const lh=num(S.lh,125)/100, size=+S.size, depth=+S.depth;
+  const bgOn=!kata&&num(S.bgOp,0)>0, pad=bgOn?size*.22:0;
+  sub.style.fontFamily=`'${S.font}',sans-serif`;
+  sub.style.fontWeight=SINGLE.includes(S.font)?400:num(S.weight,800);
+  sub.style.fontStyle=S.ital?"italic":"normal";
+  sub.style.textTransform=S.caps||"none";
+  sub.style.letterSpacing=(num(S.ls,1)/100)+"em";
+  sub.style.fontSize=size+"px";
   sub.style.lineHeight=lh;
   sub.style.color=S.cText;
   sub.style.textAlign=S.align;
   sub.style.textShadow=shadowFor(S);
   sub.style.position=kata?"relative":"static";
   sub.style.overflow=kata?"visible":"hidden";
-  sub.style.height=kata?(S.size*lh+S.depth*2)+"px":"auto";
-  sub.style.maxHeight=(S.size*lh*(kata?1:S.lines)+S.depth*2)+"px";
-  sub.style.paddingBottom=S.depth+"px";
-  sub.style.paddingRight=S.depth+"px";
-  sub.style.letterSpacing=S.font==="Press Start 2P"?"0":"0.01em";
+  sub.style.height=kata?(size*lh+depth*2)+"px":"auto";
+  sub.style.maxHeight=(size*lh*(kata?1:S.lines)+depth*2+pad*2)+"px";
+  if(bgOn){
+    sub.style.padding=`${pad}px ${pad*1.6}px`;
+    sub.style.background=rgba(S.bg,num(S.bgOp,0)/100);
+    sub.style.borderRadius=(size*.18)+"px";
+  }else{
+    sub.style.padding=`0 ${depth}px ${depth}px 0`;
+    sub.style.background="none";
+    sub.style.borderRadius="0";
+  }
   stage.style.alignItems=S.pos;
   sub.scrollTop=sub.scrollHeight;
 }
+
+/* Animasi masuk */
+function enterFrom(a,sz){
+  const d=sz*.6;
+  switch(a){
+    case"fade":return{opacity:0};
+    case"naik":return{opacity:0,transform:`translateY(${d}px)`};
+    case"turun":return{opacity:0,transform:`translateY(${-d}px)`};
+    case"kiri":return{opacity:0,transform:`translateX(${-d*1.5}px)`};
+    case"kanan":return{opacity:0,transform:`translateX(${d*1.5}px)`};
+    case"zoom":return{opacity:0,transform:"scale(.6)"};
+    case"pop":return{opacity:0,transform:"scale(1.6)"};
+    case"blur":return{opacity:0,filter:"blur(14px)"};
+    case"putar":return{opacity:0,transform:"rotate(-12deg) scale(.8)"};
+  }
+  return null;
+}
+function runEnter(el){
+  const f=enterFrom(CFG.anim,CFG.size||72);
+  if(!f)return null;
+  const a=CFG.anim,over=(a==="pop"||a==="zoom");
+  return el.animate([{transform:"none",filter:"none",...f},{opacity:1,transform:"none",filter:"none"}],
+    {duration:num(CFG.adur,200),easing:over?"cubic-bezier(.2,1.4,.4,1)":"cubic-bezier(.2,.8,.3,1)"});
+}
+
 /* Mode kata per kata: kata baru muncul, kata sebelumnya memudar perlahan */
 let cur=null,queue=[],timer=null,lastShow=0;
 let lastSide=1;
 const textW=el=>{const r=document.createRange();r.selectNodeContents(el);return r.getBoundingClientRect().width};
-const num=(v,d)=>(v===undefined||v===null||isNaN(+v))?d:+v;
 function fadeOut(el,next){
+  if(el._an){try{el._an.cancel()}catch(e){}}
   const sz=CFG.size||72, mode=CFG.drift||"acak";
   const fade=num(CFG.fade,600), md=num(CFG.mdur,520), dist=num(CFG.dist,100)/100, spread=num(CFG.spread,60)/100,
         vert=num(CFG.vert,35)/100, tilt=num(CFG.tilt,8), sc=num(CFG.scale,100)/100, bl=num(CFG.blur,0);
@@ -94,9 +157,8 @@ function fadeOut(el,next){
 function showWord(w){
   const old=cur,el=document.createElement("div");
   el.className="w";el.textContent=w;
-  el.style.opacity=0;el.style.transition="opacity 80ms ease-out";
   sub.appendChild(el);
-  requestAnimationFrame(()=>requestAnimationFrame(()=>el.style.opacity=1));
+  el._an=runEnter(el);
   cur=el;lastShow=performance.now();
   if(old)fadeOut(old,el);
 }
@@ -119,7 +181,12 @@ const es=new EventSource(BASE+"/events");
 es.addEventListener("settings",e=>apply(JSON.parse(e.data)));
 es.addEventListener("text",e=>{
   const m=JSON.parse(e.data);
-  if(CFG.mode==="kalimat"){sub.textContent=m.t;sub.scrollTop=sub.scrollHeight;return}
+  if(CFG.mode==="kalimat"){
+    const was=sub.textContent;
+    sub.textContent=m.t;sub.scrollTop=sub.scrollHeight;
+    if(!was&&m.t)runEnter(sub);          // animasi masuk saat kalimat baru dimulai
+    return;
+  }
   if(!m.t){clearWords();return}
   if(m.add&&m.add.length){queue.push(...m.add);while(queue.length>6)queue.shift();schedule()}   // jaga tetap dekat dengan suara asli
   else if(m.rev&&cur&&!queue.length)cur.textContent=m.rev;   // kata yang sedang diucapkan dikoreksi
