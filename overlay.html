@@ -7,6 +7,7 @@
 html,body{margin:0;height:100%;background:transparent!important;overflow:hidden}
 #stage{position:fixed;inset:0;display:flex;padding:3vh 4vw}
 #sub{width:100%;overflow:hidden;word-break:break-word;box-sizing:border-box}
+.lw{display:inline-block;white-space:nowrap}
 .w{position:absolute;left:0;right:0;top:0;white-space:nowrap}
 </style>
 </head>
@@ -40,7 +41,7 @@ function loadFont(name){
   go();
 }
 
-const DEFS={weight:800,ls:1,lh:125,caps:"none",ital:0,anim:"fade",adur:200,bg:"#000000",bgOp:0};
+const DEFS={weight:800,ls:1,lh:125,caps:"none",ital:0,anim:"fade",adur:200,bg:"#000000",bgOp:0,win:2,dim:55,hl:"#ffe066",hlText:"#111111",hlR:20};
 const sub=document.getElementById("sub"),stage=document.getElementById("stage");
 const num=(v,d)=>(v===undefined||v===null||v===""||isNaN(+v))?d:+v;
 const rgba=(h,a)=>{const n=parseInt(String(h||"#000000").slice(1),16)||0;return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`};
@@ -66,10 +67,9 @@ let CFG={},seen=false;
 function apply(raw){
   if(!raw||!raw.font)return;
   const S={...DEFS,...raw};
-  const prevKata=CFG.mode!=="kalimat";
+  if(seen&&S.mode!==CFG.mode){clearWords();sub.textContent="";lyr=[];cur=null}
   CFG=S;
-  const kata=S.mode!=="kalimat";
-  if(seen&&kata!==prevKata){clearWords();sub.textContent=""}
+  const kata=S.mode!=="kalimat", lirik=S.mode==="lirik";
   seen=true;
   loadFont(S.font);
   const lh=num(S.lh,125)/100, size=+S.size, depth=+S.depth;
@@ -97,6 +97,9 @@ function apply(raw){
     sub.style.background="none";
     sub.style.borderRadius="0";
   }
+  sub.style.display=lirik?"flex":"block";
+  sub.style.flexWrap="nowrap";sub.style.alignItems="center";
+  sub.style.justifyContent={left:"flex-start",center:"center",right:"flex-end"}[S.align]||"center";
   stage.style.alignItems=S.pos;
   sub.scrollTop=sub.scrollHeight;
 }
@@ -126,7 +129,7 @@ function runEnter(el){
 }
 
 /* Mode kata per kata: kata baru muncul, kata sebelumnya memudar perlahan */
-let cur=null,queue=[],timer=null,lastShow=0;
+let lyr=[],cur=null,queue=[],timer=null,lastShow=0;
 let lastSide=1;
 const textW=el=>{const r=document.createRange();r.selectNodeContents(el);return r.getBoundingClientRect().width};
 function fadeOut(el,next){
@@ -154,7 +157,37 @@ function fadeOut(el,next){
   if(bl>0)el.style.filter=`blur(${bl}px)`;
   setTimeout(()=>el.remove(),Math.max(fade,md)+120);
 }
+/* Mode Lirik: kata yang diucapkan diblok, blok berpindah ke kata berikutnya, kata lama tetap terlihat sebentar */
+function mark(el){
+  el.style.background=CFG.hl;el.style.color=CFG.hlText;el.style.textShadow="none";el.style.opacity=1;
+}
+function unmark(el){
+  el.style.background="transparent";el.style.color="";el.style.textShadow="";el.style.opacity=num(CFG.dim,55)/100;
+}
+function retire(o){
+  o.style.maxWidth=o.offsetWidth+"px";o.style.overflow="hidden";
+  requestAnimationFrame(()=>{
+    o.style.transition="max-width .3s ease,opacity .25s,margin .3s,padding .3s";
+    o.style.maxWidth="0";o.style.opacity=0;o.style.margin="0";o.style.padding="0";
+  });
+  setTimeout(()=>o.remove(),450);
+}
+function showLyric(w){
+  const el=document.createElement("span");
+  el.className="lw";el.textContent=w;
+  el.style.padding=".04em .22em";el.style.margin="0 .06em";
+  el.style.borderRadius=(num(CFG.hlR,20)/100*(CFG.size||72))+"px";
+  el.style.transition="background-color .18s,color .18s,opacity .25s";
+  sub.appendChild(el);
+  if(cur)unmark(cur);
+  mark(el);
+  el._an=runEnter(el);
+  cur=el;lastShow=performance.now();
+  lyr.push(el);
+  while(lyr.length>Math.max(2,num(CFG.win,2)))retire(lyr.shift());
+}
 function showWord(w){
+  if(CFG.mode==="lirik")return showLyric(w);
   const old=cur,el=document.createElement("div");
   el.className="w";el.textContent=w;
   sub.appendChild(el);
@@ -174,6 +207,7 @@ function schedule(){
 }
 function clearWords(){
   queue=[];clearTimeout(timer);timer=null;
+  if(CFG.mode==="lirik"){lyr.splice(0).forEach(retire);cur=null;return}
   if(cur){fadeOut(cur);cur=null}
 }
 
