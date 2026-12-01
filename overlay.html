@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Overlay Subtitle</title>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Bebas+Neue&family=Black+Ops+One&family=Fredoka:wght@700&family=Lobster&family=Luckiest+Guy&family=Montserrat:wght@800&family=Oswald:wght@700&family=Orbitron:wght@800&family=Pacifico&family=Permanent+Marker&family=Poppins:wght@800&family=Press+Start+2P&family=Righteous&family=Russo+One&family=Creepster&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;background:transparent!important;overflow:hidden}
+#stage{position:fixed;inset:0;display:flex;padding:3vh 4vw}
+#sub{width:100%;overflow:hidden;word-break:break-word}
+.w{position:absolute;left:0;right:0;top:0;white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="stage"><div id="sub"></div></div>
+<script>
+/* Alamat server: otomatis sama bila dibuka dari PC/jaringan sendiri,
+   atau http://localhost:3000 bila di-host di GitHub Pages. Bisa diganti: ?server=http://localhost:3000 */
+const q=new URLSearchParams(location.search).get("server");
+const local=/^(localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)$/.test(location.hostname)&&location.protocol.startsWith("http");
+const BASE=(q||(local?"":"http://localhost:3000")).replace(/\/$/,"");
+
+const FONTS={"Poppins":"Poppins","Montserrat":"Montserrat","Oswald":"Oswald","Bebas Neue":"'Bebas Neue'","Anton":"Anton","Fredoka":"Fredoka","Righteous":"Righteous","Russo One":"'Russo One'","Orbitron":"Orbitron","Bangers":"Bangers","Luckiest Guy":"'Luckiest Guy'","Permanent Marker":"'Permanent Marker'","Lobster":"Lobster","Pacifico":"Pacifico","Black Ops One":"'Black Ops One'","Press Start 2P":"'Press Start 2P'","Creepster":"Creepster","Arial Black":"'Arial Black'"};
+const sub=document.getElementById("sub"),stage=document.getElementById("stage");
+function shadowFor(S){
+  const d=+S.depth,c=S.cDepth,o=S.cOut;
+  const ext=(n,col)=>Array.from({length:n},(_,i)=>`${i+1}px ${i+1}px 0 ${col}`).join(",");
+  const out=(w,col)=>{const a=[];for(let i=0;i<16;i++){const t=i/16*Math.PI*2;a.push(`${(Math.cos(t)*w).toFixed(1)}px ${(Math.sin(t)*w).toFixed(1)}px 0 ${col}`)}return a.join(",")};
+  const w=Math.max(2,S.size/16);
+  switch(S.style){
+    case"flat":return"none";
+    case"outline":return out(w,o);
+    case"shadow":return`${d/2}px ${d/2}px ${d}px ${c}`;
+    case"neon":return`0 0 ${d/2}px ${S.cText},0 0 ${d}px ${c},0 0 ${d*2}px ${c},0 0 ${d*3}px ${c}`;
+    case"extrude":return ext(d,c)+`,${d+2}px ${d+2}px ${d*1.5}px #0007`;
+    case"extrude-out":return out(w*.7,o)+","+ext(d,c)+`,${d+3}px ${d+3}px ${d*1.5}px #0009`;
+    case"retro":{const a=[];for(let i=1;i<=d;i++)a.push(`${i}px ${i}px 0 ${i%2?c:o}`);return a.join(",")}
+  }
+  return"none";
+}
+let CFG={};
+function apply(S){
+  if(!S||!S.font)return;
+  const prevKata=CFG.mode!=="kalimat";
+  CFG=S;
+  const kata=S.mode!=="kalimat";
+  if(kata!==prevKata){clearWords();sub.textContent=""}
+  const lh=1.25;
+  sub.style.fontFamily=(FONTS[S.font]||S.font)+",sans-serif";
+  sub.style.fontSize=S.size+"px";
+  sub.style.lineHeight=lh;
+  sub.style.color=S.cText;
+  sub.style.textAlign=S.align;
+  sub.style.textShadow=shadowFor(S);
+  sub.style.position=kata?"relative":"static";
+  sub.style.overflow=kata?"visible":"hidden";
+  sub.style.height=kata?(S.size*lh+S.depth*2)+"px":"auto";
+  sub.style.maxHeight=(S.size*lh*(kata?1:S.lines)+S.depth*2)+"px";
+  sub.style.paddingBottom=S.depth+"px";
+  sub.style.paddingRight=S.depth+"px";
+  sub.style.letterSpacing=S.font==="Press Start 2P"?"0":"0.01em";
+  stage.style.alignItems=S.pos;
+  sub.scrollTop=sub.scrollHeight;
+}
+/* Mode kata per kata: kata baru muncul, kata sebelumnya memudar perlahan */
+let cur=null,queue=[],timer=null,lastShow=0;
+let lastSide=1;
+const textW=el=>{const r=document.createRange();r.selectNodeContents(el);return r.getBoundingClientRect().width};
+const num=(v,d)=>(v===undefined||v===null||isNaN(+v))?d:+v;
+function fadeOut(el,next){
+  const sz=CFG.size||72, mode=CFG.drift||"acak";
+  const fade=num(CFG.fade,600), md=num(CFG.mdur,520), dist=num(CFG.dist,100)/100, spread=num(CFG.spread,60)/100,
+        vert=num(CFG.vert,35)/100, tilt=num(CFG.tilt,8), sc=num(CFG.scale,100)/100, bl=num(CFG.blur,0);
+  const r=()=>Math.random();
+  let dx=0,dy=0,rot=0;
+  const clear=((textW(el)+(next?textW(next):0))/2+sz*.35)*dist*(1+(r()-.5)*2*spread);   // jarak agar tidak menimpa kata baru
+  if(mode==="acak"||mode==="seling"||mode==="kiri"||mode==="kanan"){
+    let side;
+    if(mode==="kiri")side=-1;else if(mode==="kanan")side=1;
+    else if(mode==="seling")side=-lastSide;
+    else side=r()<.75?-lastSide:lastSide;
+    lastSide=side;
+    dx=side*clear;dy=(r()-.5)*2*sz*vert;rot=side*tilt*(.4+.6*r());
+  }else if(mode==="naik"||mode==="turun"){
+    const dir=mode==="naik"?-1:1;
+    dy=dir*sz*1.15*dist*(1+(r()-.5)*spread);dx=(r()-.5)*2*sz*vert*.5;rot=(r()-.5)*2*tilt*.5;
+  }
+  el.style.transition=`opacity ${fade}ms linear,transform ${md}ms cubic-bezier(.2,.7,.3,1),filter ${fade}ms linear`;
+  el.style.opacity=0;
+  el.style.transform=`translate(${dx}px,${dy}px) rotate(${rot}deg) scale(${sc})`;
+  if(bl>0)el.style.filter=`blur(${bl}px)`;
+  setTimeout(()=>el.remove(),Math.max(fade,md)+120);
+}
+function showWord(w){
+  const old=cur,el=document.createElement("div");
+  el.className="w";el.textContent=w;
+  el.style.opacity=0;el.style.transition="opacity 80ms ease-out";
+  sub.appendChild(el);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>el.style.opacity=1));
+  cur=el;lastShow=performance.now();
+  if(old)fadeOut(old,el);
+}
+function drain(){
+  timer=null;
+  if(!queue.length)return;
+  showWord(queue.shift());
+  if(queue.length)timer=setTimeout(drain,queue.length>3?120:190);   // tiap kata tampil cukup lama untuk dibaca
+}
+function schedule(){
+  if(timer)return;
+  timer=setTimeout(drain,Math.max(0,190-(performance.now()-lastShow)));
+}
+function clearWords(){
+  queue=[];clearTimeout(timer);timer=null;
+  if(cur){fadeOut(cur);cur=null}
+}
+
+const es=new EventSource(BASE+"/events");
+es.addEventListener("settings",e=>apply(JSON.parse(e.data)));
+es.addEventListener("text",e=>{
+  const m=JSON.parse(e.data);
+  if(CFG.mode==="kalimat"){sub.textContent=m.t;sub.scrollTop=sub.scrollHeight;return}
+  if(!m.t){clearWords();return}
+  if(m.add&&m.add.length){queue.push(...m.add);while(queue.length>6)queue.shift();schedule()}   // jaga tetap dekat dengan suara asli
+  else if(m.rev&&cur&&!queue.length)cur.textContent=m.rev;   // kata yang sedang diucapkan dikoreksi
+});
+</script>
+</body>
+</html>
